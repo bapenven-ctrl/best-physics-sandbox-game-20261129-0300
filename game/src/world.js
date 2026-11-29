@@ -400,12 +400,21 @@ export function resetWorld(world) {
  */
 export function buildYard(world) {
   const { state } = world;
-  buildCrane(world, 640, 150, 230, { free: true });
+  // The free crane stands at the canyon's right rim (x=1000), NOT over the
+  // tower site (x=560) or the launch corridor: its ball used to hang at
+  // pivot (640,150) and its pendulum arc passed through x=560, y~366 —
+  // right through the reference tower — so the advertised tower challenge
+  // could never be won (first joint broke at 0.53 s), and the same ball
+  // batted the launched cart out of the air in ~46% of launches
+  // (L4 round 2, BLOKIR 1+2). At x=1000 the ball hangs 400 px from the
+  // tower and above the cart's landing zone, clear of both.
+  buildCrane(world, 1000, 150, 230, { free: true });
   buildCatapult(world, 180, FIELD.groundY, { free: true });
-  // A gentle sway so the ball hangs alive behind the title overlay.
+  // Park the ball at its rest point with only a tiny nudge, so it hangs
+  // alive behind the title overlay without ever reaching the play area:
+  // the old start (pivotX+120) put the ball mid-swing across the tower.
   const ball = state.crane.ball;
-  ball.px = ball.x + 4;
-  ball.py = ball.y - 1;
+  ball.x = 1000; ball.y = 380; ball.px = ball.x + 4; ball.py = ball.y - 1;
 }
 
 /**
@@ -440,9 +449,11 @@ export function checkChallenges(world) {
   // wrecking ball or a driving cart must not fail it (L4 finding 1b/c).
   // Counted in beam constraints, not points: snapping shares endpoints,
   // so a 6-level hand-built tower has 14 points but 20 beams. Height bar
-  // 180 px: a hand-built braced tower tops out around 6 levels (204 px)
-  // inside the 24-part budget — the 250 px bar was unreachable by hand,
-  // which made the check dead for players (finding 1c's other half).
+  // 150 px: a healthy 5-level hand-built tower tops out at 170 px
+  // (top 430) and must count — the 180 px bar failed it (top 431 > 420)
+  // even though it was sound, so a hand-built tower needed a perfect
+  // 24/24 build with zero margin (L4 round 2, PERBAIKI 4). A 4-level
+  // tower (136 px, top 464) still fails the bar.
   const beamPts = phys.points.filter((p) => !p.pinned && (p.part === 'beam' || (p.group && p.group.startsWith('tower'))));
   const beamCount = phys.constraints.filter((c) => !c.broken
     && (c.kind === KIND_BEAM_WOOD || c.kind === KIND_BEAM_STEEL)
@@ -450,7 +461,7 @@ export function checkChallenges(world) {
   if (beamCount >= 10 && beamPts.length >= 10) {
     const top = Math.min(...beamPts.map((p) => p.y));
     const still = maxSpeedOfPoints(beamPts) < 1.2;
-    if (top < FIELD.groundY - 180 && still) {
+    if (top < FIELD.groundY - 150 && still) {
       state.towerStillSeconds += 1 / 60;
       if (state.towerStillSeconds >= 5 && !state.events.some((e) => e.type === EVENT_STAR && e.id === 'tower')) {
         won.push('tower');

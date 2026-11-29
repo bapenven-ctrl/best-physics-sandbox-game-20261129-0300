@@ -68,7 +68,7 @@ export const PARTS = {
   rope: { cost: 1, label: 'Tali', key: '6' },
   spring: { cost: 1, label: 'Pegas', key: '7' },
   anchor: { cost: 1, label: 'Jangkar', key: '8' },
-  wrecker: { cost: 2, label: 'Bola Penghancur', key: '9' },
+  wrecker: { cost: 2, label: 'Penghancur', key: '9' },
   catapult: { cost: 2, label: 'Katapel', key: '0' },
   weight: { cost: 1, label: 'Pemberat', key: 'Q' },
   fan: { cost: 1, label: 'Kipas Angin', key: 'W' },
