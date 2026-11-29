@@ -7,8 +7,6 @@ export const KIND_BEAM_WOOD = 'beamWood';
 export const KIND_BEAM_STEEL = 'beamSteel';
 export const KIND_ROPE = 'rope';
 export const KIND_SPRING = 'spring';
-export const KIND_CART = 'cart';
-export const KIND_BOX = 'box';
 
 let nextPointId = 1;
 let nextConstraintId = 1;
@@ -36,6 +34,10 @@ export function addPoint(phys, x, y, opts = {}) {
     pinned: !!opts.pinned,
     group: opts.group ?? null,
     solid: !!opts.solid,
+    part: opts.part ?? null,
+    // A round collider (px radius): this point pushes other bodies out of
+    // its circle, so the wrecking ball really smashes what it hits.
+    collider: opts.collider ?? 0,
   };
   nextPointId += 1;
   phys.points.push(p);
@@ -88,6 +90,10 @@ export function groundYAt(x) {
 }
 
 function collidePoint(p) {
+  // Pinned points never move: clamping one below the ground line used to
+  // rewrite y without syncing py, which fabricated a 6 px/step "speed"
+  // (L4 finding 1b) and broke the tower-still check.
+  if (p.pinned) return;
   const gy = groundYAt(p.x);
   if (p.y > gy - p.radius) {
     p.y = gy - p.radius;
@@ -101,6 +107,7 @@ function collidePoint(p) {
 }
 
 function collideCircle(c) {
+  if (c.invMass === 0) return;
   const gy = groundYAt(c.x);
   if (c.y > gy - c.radius) {
     const vx = c.x - c.px;
@@ -117,26 +124,34 @@ function collideCircle(c) {
 /**
  * Solid points (bridge deck) act as small round colliders for other points
  * and circles, so a cart can roll across a deck instead of falling through
- * it. Same-group pairs are skipped: a deck never collides with itself.
+ * it. Points with a collider radius (the wrecking ball) and circles (balls,
+ * weights) push points out the same way, so a swinging ball really smashes
+ * a tower instead of passing through it. Same-group pairs are skipped, and
+ * pinned bodies are never moved.
  */
 function collideSolids(phys) {
-  const solids = phys.points.filter((p) => p.solid);
-  if (solids.length === 0) return;
-  const pushOut = (o, s) => {
-    if (o.group === s.group || o === s) return;
+  const pushOut = (o, s, radius) => {
+    if (o.invMass === 0 || o.group === s.group || o === s) return;
     const dx = o.x - s.x;
     const dy = o.y - s.y;
     const dist = Math.hypot(dx, dy) || 0.0001;
-    const min = o.radius + 6;
+    const min = radius + o.radius;
     if (dist < min) {
       const push = (min - dist) / dist;
       o.x += dx * push;
       o.y += dy * push;
     }
   };
-  for (const s of solids) {
-    for (const p of phys.points) pushOut(p, s);
-    for (const c of phys.circles) pushOut(c, s);
+  for (const s of phys.points.filter((p) => p.solid)) {
+    for (const p of phys.points) pushOut(p, s, 6);
+    for (const c of phys.circles) pushOut(c, s, 6);
+  }
+  for (const s of phys.points.filter((p) => p.collider > 0)) {
+    for (const p of phys.points) pushOut(p, s, s.collider);
+    for (const c of phys.circles) pushOut(c, s, s.collider);
+  }
+  for (const s of phys.circles) {
+    for (const p of phys.points) pushOut(p, s, s.radius);
   }
 }
 
@@ -228,13 +243,15 @@ export function removeGroup(phys, group) {
 }
 
 export function maxSpeedOf(phys) {
+  return maxSpeedOfPoints([...phys.points, ...phys.circles]);
+}
+
+/** Fastest point in a given list (pinned bodies excluded: they cannot move). */
+export function maxSpeedOfPoints(list) {
   let m = 0;
-  for (const p of phys.points) {
+  for (const p of list) {
+    if (p.pinned || p.invMass === 0) continue;
     const s = Math.hypot(p.x - p.px, p.y - p.py);
-    if (s > m) m = s;
-  }
-  for (const c of phys.circles) {
-    const s = Math.hypot(c.x - c.px, c.y - c.py);
     if (s > m) m = s;
   }
   return m;

@@ -1,13 +1,15 @@
 // The screenshot scenes behind ?shot=collapse|build|launch|decision.
 // Each one plays the real rules forward from a fresh world for a fixed
 // number of steps, so the frame is what a short game really looks like and
-// the same seed always gives the same frame.
+// the same seed always gives the same frame. HUD numbers are never
+// overwritten here: they are what the builders really spent (L4 finding 8
+// — the old file hardcoded partsUsed and cart condition).
 import { CANYON, FIELD, STEP } from './config.js';
 import {
   buildBall, buildBox, buildBridge, buildCart, buildCatapult, buildCrane,
   buildTower, buildWeight, buildBeam, launchCart, resetWorld,
 } from './world.js';
-import { stepPhysics } from './physics.js';
+import { addCircle, addConstraint, addPoint, stepPhysics } from './physics.js';
 import { SCREEN_DECISION, SCREEN_PLAY } from './render.js';
 
 function stepN(world, n) {
@@ -16,24 +18,54 @@ function stepN(world, n) {
   }
 }
 
+// Free set dressing for the decision yard: loose parts placed straight
+// into the physics (not through the spend builders), so the budget stays
+// 0/24 and both challenge cards still fit alone.
+let propSeq = 1;
+function propBeam(world, x1, y1, x2, y2) {
+  const g = `prop${propSeq}`;
+  propSeq += 1;
+  const a = addPoint(world.phys, x1, y1, { group: g });
+  const b = addPoint(world.phys, x2, y2, { group: g });
+  addConstraint(world.phys, a, b, { kind: 'beamWood', stiffness: 1, breakStrain: 0.18, group: g });
+}
+function propBall(world, x, y) {
+  const g = `prop${propSeq}`;
+  propSeq += 1;
+  addCircle(world.phys, x, y, 14, { kind: 'ball', color: '#3A3A3A', group: g });
+}
+function propBox(world, x, y) {
+  const g = `prop${propSeq}`;
+  propSeq += 1;
+  const h = 22;
+  const tl = addPoint(world.phys, x - h, y - h, { group: g });
+  const tr = addPoint(world.phys, x + h, y - h, { group: g });
+  const br = addPoint(world.phys, x + h, y + h, { group: g });
+  const bl = addPoint(world.phys, x - h, y + h, { group: g });
+  const mk = (a, b) => addConstraint(world.phys, a, b, { kind: 'beamWood', stiffness: 1, breakStrain: 0.22, group: g });
+  mk(tl, tr); mk(tr, br); mk(br, bl); mk(bl, tl); mk(tl, br); mk(tr, bl);
+}
+
 function collapseScene(world) {
   resetWorld(world);
   const { state } = world;
-  buildTower(world, 560, FIELD.groundY);
-  buildCrane(world, 760, 110, 230);
-  buildCart(world, 300, FIELD.groundY - 34);
-  buildCatapult(world, 180, FIELD.groundY);
-  // Swing the wrecking ball at the tower: previous position behind, so the
-  // first step already carries it toward the tower.
+  // A tower already leaning (staging-only lean) with the wrecking ball
+  // swinging into its upper third: the ball's collider really breaks
+  // joints now, so the frame catches the tower mid-collapse.
+  buildTower(world, 560, FIELD.groundY, { lean: 2.2 });
+  buildCrane(world, 640, 150, 230, { free: true });
+  buildCart(world, 330, FIELD.groundY - 34);
+  buildCatapult(world, 180, FIELD.groundY, { free: true });
   const ball = state.crane.ball;
   ball.px = ball.x + 10;
   ball.py = ball.y - 2;
-  stepN(world, 115);
-  state.partsUsed = 18; // 10 tower + 2 crane + 6 cart
+  // 40 steps catches the tower mid-fall (integrity 56%, top dropped
+  // 294 -> 332, ball inside the structure): at 85 it is already a pile
+  // of rubble, at 30 the ball has only just touched it.
+  stepN(world, 40);
   state.challengeIndex = 0;
   state.timer = 41;
   state.timerRunning = true;
-  if (state.cart) state.cart.condition = 82;
   return { screen: SCREEN_PLAY, best: 0 };
 }
 
@@ -49,7 +81,6 @@ function buildScene(world) {
   buildBeam(world, 120, FIELD.groundY - 120, 184, FIELD.groundY - 120, false);
   buildBeam(world, 200, FIELD.groundY - 120, 264, FIELD.groundY - 120, true);
   stepN(world, 40);
-  state.partsUsed = 18;
   state.tool = 'beamWood';
   state.challengeIndex = 1;
   state.timer = 52;
@@ -61,8 +92,8 @@ function launchScene(world) {
   resetWorld(world);
   const { state } = world;
   buildBridge(world);
-  buildCart(world, 240, FIELD.groundY - 34);
-  buildCatapult(world, 180, FIELD.groundY);
+  buildCart(world, 330, FIELD.groundY - 34);
+  buildCatapult(world, 180, FIELD.groundY, { free: true });
   launchCart(world);
   stepN(world, 48);
   // The staged steps run stepPhysics directly, so update the launch readout
@@ -71,7 +102,6 @@ function launchScene(world) {
     const cx = (state.cart.rear.x + state.cart.front.x) / 2;
     state.launchBestM = Math.max(0, (cx - state.launchStartX) / 20);
   }
-  state.partsUsed = 22; // 8 bridge + 2 ropes + 6 cart + 2 catapult + 4 tali
   state.challengeIndex = 2;
   state.timer = 41;
   state.timerRunning = true;
@@ -81,19 +111,17 @@ function launchScene(world) {
 function decisionScene(world) {
   resetWorld(world);
   const { state } = world;
-  buildTower(world, 300, FIELD.groundY);
-  buildCart(world, 950, FIELD.groundY - 34);
+  // An empty yard: only the free fixtures and loose props, so the budget
+  // reads 0/24 and both cards fit alone. (The old scene built a tower +
+  // a cart here and then overwrote the budget to 2/24 — L4 findings 6/8;
+  // the cart also stood inside the canyon at x=950.)
+  buildCrane(world, 640, 150, 230, { free: true });
+  buildCatapult(world, 180, FIELD.groundY, { free: true });
+  propBeam(world, 120, FIELD.groundY - 30, 184, FIELD.groundY - 30);
+  propBeam(world, 420, FIELD.groundY - 30, 484, FIELD.groundY - 30);
+  propBall(world, 1080, FIELD.groundY - 60);
+  propBox(world, 1120, FIELD.groundY - 40);
   stepN(world, 30);
-  // Freeze the cart's drift so the board shows a still yard.
-  if (state.cart) {
-    for (const p of [state.cart.rear, state.cart.front, state.cart.cabinTop, state.cart.wheelR, state.cart.wheelF]) {
-      p.px = p.x;
-      p.py = p.y;
-    }
-  }
-  // Only the crane + catapult stand so far: 2 parts used, 22 left. Menara
-  // (18) and Jembatan+Kereta (22) each fit alone — never together.
-  state.partsUsed = 2;
   state.challengeIndex = 0;
   state.timer = 75;
   state.timerRunning = false;

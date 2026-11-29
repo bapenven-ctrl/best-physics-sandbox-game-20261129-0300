@@ -6,7 +6,7 @@ import {
 import {
   KIND_BEAM_STEEL, KIND_BEAM_WOOD, KIND_ROPE, KIND_SPRING,
   addCircle, addConstraint, addParticle, addPoint, createPhysics,
-  groundYAt, maxSpeedOf, removeGroup, stepPhysics,
+  groundYAt, maxSpeedOfPoints, removeGroup, stepPhysics,
 } from './physics.js';
 
 export const EVENT_BREAK = 'break';
@@ -36,6 +36,9 @@ export function createWorld(random) {
     crane: null,
     catapult: null,
     towerTopY: null,
+    towerRef: null, // { points, initial } of the reference tower, for integrity
+    pickedTower: false,
+    pickedBridge: false,
     towerStillSeconds: 0,
     bridgeCrossed: false,
     launchBestM: 0,
@@ -43,7 +46,6 @@ export function createWorld(random) {
     launched: false,
     events: [],
     groupSeq: 1,
-    fanOn: false,
     fanCooldown: 0,
     message: '',
     messageUntil: 0,
@@ -71,13 +73,40 @@ function spend(state, cost) {
   return true;
 }
 
+/**
+ * Snap: reuse the nearest existing point within 14 px instead of making
+ * a new one, so dragged beams/ropes/springs join what they touch — the
+ * way a player builds a tower by hand (without it, every beam is a loose
+ * segment and no hand-built tower can stand; L4 finding 1c's other half).
+ */
+function snapPoint(phys, x, y) {
+  let best = null;
+  let bestD = 14;
+  for (const p of phys.points) {
+    const d = Math.hypot(p.x - x, p.y - y);
+    if (d < bestD) { bestD = d; best = p; }
+  }
+  return best;
+}
+
+function endPoint(phys, x, y, group, extra = {}) {
+  const snapped = snapPoint(phys, x, y);
+  if (snapped) return snapped;
+  const p = addPoint(phys, x, y, { group, ...extra });
+  // A fresh endpoint dropped on the ground anchors there, like the
+  // reference tower's pinned feet: without it a hand-built tower's feet
+  // creep and the truss racks apart after ~5 s (L4 finding 1c's other half).
+  if (y >= groundYAt(x) - 6) { p.pinned = true; p.invMass = 0; }
+  return p;
+}
+
 /** A wooden beam between two points, with breakable joints. */
 export function buildBeam(world, x1, y1, x2, y2, steel = false) {
   const { state, phys } = world;
   if (!spend(state, 1)) return null;
   const g = newGroup(state);
-  const a = addPoint(phys, x1, y1, { group: g });
-  const b = addPoint(phys, x2, y2, { group: g });
+  const a = endPoint(phys, x1, y1, g, { part: 'beam' });
+  const b = endPoint(phys, x2, y2, g, { part: 'beam' });
   addConstraint(phys, a, b, {
     kind: steel ? KIND_BEAM_STEEL : KIND_BEAM_WOOD,
     stiffness: 1,
@@ -92,8 +121,8 @@ export function buildRope(world, x1, y1, x2, y2) {
   const { state, phys } = world;
   if (!spend(state, 1)) return null;
   const g = newGroup(state);
-  const a = addPoint(phys, x1, y1, { group: g });
-  const b = addPoint(phys, x2, y2, { group: g });
+  const a = endPoint(phys, x1, y1, g);
+  const b = endPoint(phys, x2, y2, g);
   addConstraint(phys, a, b, { kind: KIND_ROPE, stiffness: 1, group: g });
   return { group: g, a, b };
 }
@@ -103,8 +132,8 @@ export function buildSpring(world, x1, y1, x2, y2) {
   const { state, phys } = world;
   if (!spend(state, 1)) return null;
   const g = newGroup(state);
-  const a = addPoint(phys, x1, y1, { group: g });
-  const b = addPoint(phys, x2, y2, { group: g });
+  const a = endPoint(phys, x1, y1, g);
+  const b = endPoint(phys, x2, y2, g);
   addConstraint(phys, a, b, { kind: KIND_SPRING, stiffness: 0.25, group: g });
   return { group: g, a, b };
 }
@@ -166,7 +195,6 @@ export function buildFan(world, x, y) {
   if (!spend(state, 1)) return null;
   const g = newGroup(state);
   addPoint(phys, x, y, { pinned: true, group: g });
-  state.fanOn = true;
   state.fanCooldown = 6;
   return { group: g };
 }
@@ -197,15 +225,16 @@ export function buildCart(world, x, y) {
 }
 
 /** A crane with a swinging wrecking ball, pinned at the top. */
-export function buildCrane(world, pivotX, pivotY, ropeLen = 230) {
+export function buildCrane(world, pivotX, pivotY, ropeLen = 230, opts = {}) {
   const { state, phys } = world;
-  if (!spend(state, 2)) return null;
+  if (!opts.free && !spend(state, 2)) return null;
   const g = newGroup(state);
   const pivot = addPoint(phys, pivotX, pivotY, { pinned: true, group: g });
   // The wrecking ball is a heavy point on a rope from the pivot: it swings
-  // as a pendulum and smashes what it hits.
+  // as a pendulum and smashes what it hits (collider: it pushes other
+  // points out of its 26 px circle — see physics.js collideSolids).
   const ball = addPoint(phys, pivotX + 120, pivotY + ropeLen * 0.85,
-    { radius: 26, invMass: 0.5, group: g });
+    { radius: 26, invMass: 0.5, group: g, collider: 26 });
   addConstraint(phys, pivot, ball, { kind: KIND_ROPE, stiffness: 1, rest: ropeLen, group: g });
   const crane = { group: g, pivot, ball, ropeLen };
   state.crane = crane;
@@ -213,9 +242,9 @@ export function buildCrane(world, pivotX, pivotY, ropeLen = 230) {
 }
 
 /** A catapult pad: a sloped ramp that launches the cart when triggered. */
-export function buildCatapult(world, x, y) {
+export function buildCatapult(world, x, y, opts = {}) {
   const { state, phys } = world;
-  if (!spend(state, 2)) return null;
+  if (!opts.free && !spend(state, 2)) return null;
   const g = newGroup(state);
   const base = addPoint(phys, x, y, { pinned: true, group: g });
   const tip = addPoint(phys, x + 90, y - 46, { pinned: true, group: g });
@@ -231,73 +260,111 @@ export function launchCart(world) {
   if (!cart || cart.launched) return false;
   cart.launched = true;
   state.launched = true;
-  // Strong launch: ~700 px/s forward, ~650 px/s up (apex ~140 px).
+  // The launch distance is measured from where the cart is launched, not
+  // from where it was built (the player may drive first).
+  state.launchStartX = (cart.rear.x + cart.front.x) / 2;
+  // Strong launch: ~700 px/s forward, ~780 px/s up (apex ~200 px). The
+  // up-impulse has to clear the bridge deck (y 584) over the canyon: with
+  // 650 the cart landed on the deck at 28.8 m, short of the 30 m star.
   for (const p of [cart.rear, cart.front, cart.cabinTop]) {
     p.px = p.x - 700 * (1 / 60);
-    p.py = p.y + 650 * (1 / 60);
+    p.py = p.y + 780 * (1 / 60);
   }
   for (const w of [cart.wheelR, cart.wheelF]) {
     w.px = w.x - 700 * (1 / 60);
-    w.py = w.y + 650 * (1 / 60);
+    w.py = w.y + 780 * (1 / 60);
   }
   state.events.push({ type: EVENT_LAUNCH, at: phys.time });
   return true;
 }
 
-/** Build the scripted 10-beam tower (challenge 1 reference build). */
-export function buildTower(world, baseX, baseY) {
-  const { state } = world;
+/**
+ * Build the scripted 10-beam tower (challenge 1 reference build).
+ * Costs 18, exactly what the challenge card says: 10 beams + 4 ground
+ * anchors + 4 guy ropes. The feet are pinned straight into the ground
+ * (the old 2 px anchor constraints broke under their own rest length and
+ * let the tower topple by itself — L4 finding 1a) and the guy ropes brace
+ * the tower, so a vertical tower stands until something hits it. Staging
+ * passes { lean: 2.2 } for a tower already mid-topple.
+ */
+export function buildTower(world, baseX, baseY, opts = {}) {
+  const { state, phys } = world;
+  if (!spend(state, 18)) return null;
+  const lean = opts.lean ?? 0;
+  const towerPoints = [];
   let prevLeft = null;
   let prevRight = null;
   for (let level = 0; level < 10; level += 1) {
     const y = baseY - level * 34;
-    const lean = level * 2.2;
-    const left = addPoint(world.phys, baseX - 32 + lean, y, { group: `tower${level}` });
-    const right = addPoint(world.phys, baseX + 32 + lean, y, { group: `tower${level}` });
-    addConstraint(world.phys, left, right, { kind: KIND_BEAM_WOOD, stiffness: 1, breakStrain: 0.18, group: `tower${level}` });
+    const off = level * lean;
+    const left = addPoint(phys, baseX - 32 + off, y, { group: `tower${level}`, pinned: level === 0, part: 'beam' });
+    const right = addPoint(phys, baseX + 32 + off, y, { group: `tower${level}`, pinned: level === 0, part: 'beam' });
+    towerPoints.push(left, right);
+    addConstraint(phys, left, right, { kind: KIND_BEAM_WOOD, stiffness: 1, breakStrain: 0.18, group: `tower${level}` });
     if (prevLeft) {
-      addConstraint(world.phys, prevLeft, left, { kind: KIND_BEAM_WOOD, stiffness: 1, breakStrain: 0.18, group: `tower${level}` });
-      addConstraint(world.phys, prevRight, right, { kind: KIND_BEAM_WOOD, stiffness: 1, breakStrain: 0.18, group: `tower${level}` });
-      addConstraint(world.phys, prevLeft, right, { kind: KIND_BEAM_WOOD, stiffness: 1, breakStrain: 0.18, group: `tower${level}` });
-    } else {
-      // Ground anchors for the first level, tied to the base points.
-      const anchorL = addPoint(world.phys, baseX - 32, baseY + 2, { pinned: true, group: 'tower0' });
-      const anchorR = addPoint(world.phys, baseX + 32, baseY + 2, { pinned: true, group: 'tower0' });
-      addConstraint(world.phys, anchorL, left, { kind: KIND_BEAM_WOOD, stiffness: 1, breakStrain: 0.18, group: 'tower0' });
-      addConstraint(world.phys, anchorR, right, { kind: KIND_BEAM_WOOD, stiffness: 1, breakStrain: 0.18, group: 'tower0' });
+      addConstraint(phys, prevLeft, left, { kind: KIND_BEAM_WOOD, stiffness: 1, breakStrain: 0.18, group: `tower${level}` });
+      addConstraint(phys, prevRight, right, { kind: KIND_BEAM_WOOD, stiffness: 1, breakStrain: 0.18, group: `tower${level}` });
+      addConstraint(phys, prevLeft, right, { kind: KIND_BEAM_WOOD, stiffness: 1, breakStrain: 0.18, group: `tower${level}` });
     }
     prevLeft = left;
     prevRight = right;
-    state.partsUsed += 1; // one beam per level, counted as a part
+  }
+  // Guy ropes: 4 ground anchors + 4 ropes to the mid and upper levels.
+  const guyTargets = [towerPoints[10], towerPoints[16], towerPoints[11], towerPoints[17]];
+  const guyAnchors = [baseX - 120, baseX + 120];
+  for (let side = 0; side < 2; side += 1) {
+    const ax = guyAnchors[side];
+    const anchor = addPoint(phys, ax, baseY, { pinned: true, group: 'towerGuy' });
+    for (let k = 0; k < 2; k += 1) {
+      const target = guyTargets[side * 2 + k];
+      addConstraint(phys, anchor, target, { kind: KIND_ROPE, stiffness: 1, breakStrain: 0.5, group: 'towerGuy' });
+    }
   }
   state.towerTopY = baseY - 9 * 34;
+  state.towerRef = { points: towerPoints, initial: towerPoints.map((p) => ({ x: p.x, y: p.y })) };
   return { topY: state.towerTopY };
 }
 
-/** Build the scripted bridge across the canyon (challenge 2 reference build). */
+/**
+ * Build the scripted bridge across the canyon (challenge 2 reference build).
+ * Costs 16, exactly what the card's bridge half says: 8 deck beams +
+ * 6 ropes + 2 cliff anchors (the cart's 6 make the card's 22). The ropes
+ * are pre-tensioned (rest 0.92x) so the deck does not sag deep into the
+ * canyon before they go taut.
+ */
 export function buildBridge(world) {
   const { state, phys } = world;
+  if (!spend(state, 16)) return null;
   const deckY = FIELD.groundY - 8;
   // Anchor both ends of the deck to the cliffs, or the whole deck falls in.
   const anchorDeckL = addPoint(phys, CANYON.x0, deckY, { pinned: true, group: 'bridgeA' });
   const anchorDeckR = addPoint(phys, CANYON.x1, deckY, { pinned: true, group: 'bridgeA' });
   let prev = anchorDeckL;
+  const deckPoints = [];
   for (let i = 0; i < 8; i += 1) {
     const x = CANYON.x0 + 14 + i * 28;
     const p = addPoint(phys, x, deckY, { group: `bridge${i}`, solid: true });
+    deckPoints.push(p);
     if (prev) addConstraint(phys, prev, p, { kind: KIND_BEAM_WOOD, stiffness: 1, breakStrain: 0.18, group: `bridge${i}` });
     prev = p;
-    state.partsUsed += 1;
   }
   addConstraint(phys, prev, anchorDeckR, { kind: KIND_BEAM_WOOD, stiffness: 1, breakStrain: 0.18, group: 'bridgeA' });
-  // Ropes from both cliffs to the middle of the deck.
-  const mid = phys.points.find((p) => p.group === 'bridge4');
+  // Six ropes, three per side, from both cliff anchors to the deck.
+  // Pre-tension is only 1%: 0.92 tore the deck beams apart (their 0.18
+  // break strain) within 40 steps and flung the 10t weight to the top of
+  // the frame (L4 round-1 regression, seen in shot-build/launch).
   const anchorL = addPoint(phys, CANYON.x0 - 30, FIELD.groundY - 90, { pinned: true, group: 'bridgeR' });
   const anchorR = addPoint(phys, CANYON.x1 + 30, FIELD.groundY - 90, { pinned: true, group: 'bridgeR' });
-  if (mid) {
-    addConstraint(phys, anchorL, mid, { kind: KIND_ROPE, stiffness: 1, group: 'bridgeR' });
-    addConstraint(phys, anchorR, mid, { kind: KIND_ROPE, stiffness: 1, group: 'bridgeR' });
-  }
+  const ropeTo = (anchor, target) => {
+    const rest = Math.hypot(target.x - anchor.x, target.y - anchor.y) * 0.99;
+    addConstraint(phys, anchor, target, { kind: KIND_ROPE, stiffness: 1, rest, group: 'bridgeR' });
+  };
+  ropeTo(anchorL, deckPoints[1]);
+  ropeTo(anchorL, deckPoints[3]);
+  ropeTo(anchorL, deckPoints[5]);
+  ropeTo(anchorR, deckPoints[3]);
+  ropeTo(anchorR, deckPoints[5]);
+  ropeTo(anchorR, deckPoints[7]);
   return { deckY };
 }
 
@@ -314,25 +381,76 @@ export function resetWorld(world) {
   state.crane = null;
   state.catapult = null;
   state.towerTopY = null;
+  state.towerRef = null;
+  state.pickedTower = false;
+  state.pickedBridge = false;
   state.towerStillSeconds = 0;
   state.bridgeCrossed = false;
   state.launchBestM = 0;
+  state.launchStartX = null;
   state.launched = false;
   state.events = [];
   state.message = '';
+}
+
+/**
+ * The yard's free fixtures: one crane and one catapult, provided by the
+ * workshop (they cost no budget). Called at boot and after a restart so
+ * the title screen shows a workshop, not an empty field.
+ */
+export function buildYard(world) {
+  const { state } = world;
+  buildCrane(world, 640, 150, 230, { free: true });
+  buildCatapult(world, 180, FIELD.groundY, { free: true });
+  // A gentle sway so the ball hangs alive behind the title overlay.
+  const ball = state.crane.ball;
+  ball.px = ball.x + 4;
+  ball.py = ball.y - 1;
+}
+
+/**
+ * Structure integrity, 0-100. Broken joints cost 5 each (cap 50); a
+ * reference tower that has moved from where it was built costs up to 60
+ * more, so a tower lying at 45 degrees reads as wrecked instead of 96%
+ * (L4 finding 10: a rigid-body topple breaks almost no joints).
+ */
+export function computeIntegrity(world) {
+  const { state, phys } = world;
+  let v = 100 - Math.min(50, phys.broken * 5);
+  if (state.towerRef) {
+    let maxDisp = 0;
+    for (let i = 0; i < state.towerRef.points.length; i += 1) {
+      const p = state.towerRef.points[i];
+      const q = state.towerRef.initial[i];
+      maxDisp = Math.max(maxDisp, Math.hypot(p.x - q.x, p.y - q.y));
+    }
+    v -= Math.min(60, maxDisp * 0.3);
+  }
+  return Math.max(0, Math.round(v));
 }
 
 /** Challenge checks, run every frame. Returns new star events. */
 export function checkChallenges(world) {
   const { state, phys } = world;
   const won = [];
-  // Tower: top still high and the world nearly still for 5 seconds.
-  if (state.towerTopY !== null) {
-    const top = Math.min(...phys.points
-      .filter((p) => p.group && p.group.startsWith('tower'))
-      .map((p) => p.y));
-    const still = maxSpeedOf(phys) < 1.2;
-    if (top < FIELD.groundY - 300 && still) {
+  // Tower: any tower counts — the spawned reference build (group tower*)
+  // or one the player built beam by beam (part 'beam'). Tall enough
+  // (10 beams) and its own points nearly still for 5 seconds. The
+  // stillness is measured over the tower's points only: the swinging
+  // wrecking ball or a driving cart must not fail it (L4 finding 1b/c).
+  // Counted in beam constraints, not points: snapping shares endpoints,
+  // so a 6-level hand-built tower has 14 points but 20 beams. Height bar
+  // 180 px: a hand-built braced tower tops out around 6 levels (204 px)
+  // inside the 24-part budget — the 250 px bar was unreachable by hand,
+  // which made the check dead for players (finding 1c's other half).
+  const beamPts = phys.points.filter((p) => !p.pinned && (p.part === 'beam' || (p.group && p.group.startsWith('tower'))));
+  const beamCount = phys.constraints.filter((c) => !c.broken
+    && (c.kind === KIND_BEAM_WOOD || c.kind === KIND_BEAM_STEEL)
+    && (c.a.part === 'beam' || c.b.part === 'beam' || (c.group && c.group.startsWith('tower')))).length;
+  if (beamCount >= 10 && beamPts.length >= 10) {
+    const top = Math.min(...beamPts.map((p) => p.y));
+    const still = maxSpeedOfPoints(beamPts) < 1.2;
+    if (top < FIELD.groundY - 180 && still) {
       state.towerStillSeconds += 1 / 60;
       if (state.towerStillSeconds >= 5 && !state.events.some((e) => e.type === EVENT_STAR && e.id === 'tower')) {
         won.push('tower');
@@ -350,8 +468,9 @@ export function checkChallenges(world) {
       won.push('bridge');
     }
   }
-  // Launch: cart distance from its start, in metres.
-  if (cart && state.launchStartX !== null) {
+  // Launch: cart distance from its launch point, in metres — only after a
+  // real launch (Space), so driving 30 m does not cheese the star.
+  if (cart && cart.launched && state.launchStartX !== null) {
     const cx = (cart.rear.x + cart.front.x) / 2;
     const m = Math.max(0, (cx - state.launchStartX) / 20);
     if (m > state.launchBestM) state.launchBestM = m;
@@ -426,5 +545,3 @@ export function eraseAt(world, x, y) {
   }
   return false;
 }
-
-export { groundYAt };

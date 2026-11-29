@@ -3,6 +3,7 @@
 // cut mid-word or overflows its panel.
 import { CANYON, CHALLENGES, FIELD, FONT, PALETTE, PART_ORDER, PARTS } from './config.js';
 import { KIND_BEAM_STEEL, KIND_ROPE, KIND_SPRING, groundYAt } from './physics.js';
+import { computeIntegrity } from './world.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
@@ -304,19 +305,19 @@ function drawCart(ctx, cart) {
 function drawCrane(ctx, crane) {
   if (!crane) return;
   const { pivot, ball } = crane;
-  // Mast + jib from the pivot up to a fixed gantry.
+  // Mast: a pole from the pivot down to the ground + a diagonal brace, so
+  // the ball visibly hangs from a structure (the old mast rose to y=40 and
+  // hid behind the top HUD panel — L4 finding 4).
   ctx.strokeStyle = '#3E5A75';
   ctx.lineWidth = 8;
   ctx.beginPath();
   ctx.moveTo(pivot.x, pivot.y);
-  ctx.lineTo(pivot.x, 40);
-  ctx.lineTo(pivot.x + 150, 40);
+  ctx.lineTo(pivot.x, FIELD.groundY);
   ctx.stroke();
-  ctx.strokeStyle = PALETTE.steelDark;
-  ctx.lineWidth = 4;
+  ctx.lineWidth = 5;
   ctx.beginPath();
-  ctx.moveTo(pivot.x, 40);
-  ctx.lineTo(pivot.x + 60, 90);
+  ctx.moveTo(pivot.x, pivot.y);
+  ctx.lineTo(pivot.x + 100, FIELD.groundY);
   ctx.stroke();
   // Rope + wrecking ball.
   ctx.strokeStyle = '#2B2B2B';
@@ -375,17 +376,18 @@ function drawHUD(ctx, world, screen) {
   fitText(ctx, `${ch.name} — ${ch.goal}`, 640, 32, 400, 15, 'bold', PALETTE.text, 'center');
   fitText(ctx, `★ ${state.stars}/3   SKOR ${state.score}`, 640, 52, 400, 13, 'bold', PALETTE.muted, 'center');
   fitText(ctx, `⏱ ${fmtTime(state.timer)}`, 1180, 44, 120, 20, 'bold', state.timer < 20 ? PALETTE.red : PALETTE.text, 'right');
-  // Left panel: budget, integrity, progress.
-  const totalC = phys.constraints.length;
-  const brokenC = phys.constraints.filter((c) => c.broken).length;
-  const integrity = totalC === 0 ? 100 : Math.round((1 - brokenC / totalC) * 100);
+  // Left panel: budget, integrity, progress. Integrity counts broken
+  // joints AND how far the reference tower moved from where it was built,
+  // so a toppled tower reads as wrecked (L4 finding 10).
+  const integrity = computeIntegrity(world);
   panel(ctx, 12, 74, 220, 118, 0.88);
   fitText(ctx, `PART ${state.partsUsed}/${state.budget}`, 24, 98, 196, 15);
   bar(ctx, 24, 106, 196, 10, state.partsUsed / state.budget, PALETTE.gold);
   fitText(ctx, `INTEGRITAS ${integrity}%`, 24, 138, 196, 13, 'bold', integrity < 50 ? PALETTE.red : PALETTE.text);
   bar(ctx, 24, 146, 196, 10, integrity / 100, integrity < 50 ? PALETTE.red : PALETTE.green);
   fitText(ctx, `PROGRES ${state.stars}/3 BINTANG`, 24, 178, 196, 13, 'bold', PALETTE.muted);
-  // Right panel: speed, vehicle condition, wind/gravity.
+  // Right panel: speed, vehicle condition, wind/gravity. No cart yet:
+  // show dashes instead of inventing a vehicle (L4 finding 7).
   const cart = state.cart;
   let speedMs = 0;
   if (cart) {
@@ -393,9 +395,9 @@ function drawHUD(ctx, world, screen) {
     speedMs = Math.abs(vx * 60) / 20;
   }
   panel(ctx, FIELD.width - 232, 74, 220, 118, 0.88);
-  fitText(ctx, `KECEPATAN ${speedMs.toFixed(1)} m/s`, FIELD.width - 220, 98, 196, 15, 'bold', PALETTE.text, 'left');
-  fitText(ctx, `KONDISI KERETA ${cart ? Math.round(cart.condition) : 100}%`, FIELD.width - 220, 122, 196, 13, 'bold', PALETTE.muted, 'left');
-  bar(ctx, FIELD.width - 220, 130, 196, 10, (cart ? cart.condition : 100) / 100, PALETTE.steel);
+  fitText(ctx, `KECEPATAN ${cart ? `${speedMs.toFixed(1)} m/s` : '—'}`, FIELD.width - 220, 98, 196, 15, 'bold', PALETTE.text, 'left');
+  fitText(ctx, `KONDISI KERETA ${cart ? `${Math.round(cart.condition)}%` : '—'}`, FIELD.width - 220, 122, 196, 13, 'bold', PALETTE.muted, 'left');
+  bar(ctx, FIELD.width - 220, 130, 196, 10, (cart ? cart.condition : 0) / 100, PALETTE.steel);
   fitText(ctx, `GRAVITASI ×${phys.gravityScale.toFixed(1)}  ANGIN ${phys.wind > 0 ? '→' : phys.wind < 0 ? '←' : '—'}`, FIELD.width - 220, 164, 196, 13, 'bold', PALETTE.muted, 'left');
   fitText(ctx, `JARAK LONTAR ${state.launchBestM.toFixed(1)} m / 30 m`, FIELD.width - 220, 184, 196, 13, 'bold', PALETTE.muted, 'left');
   // Message banner.
@@ -514,7 +516,12 @@ function drawDecisionBoard(ctx, world) {
       ctx.fill();
     }
     fitText(ctx, `${ch.cost} PART — ${ch.detail}`, x + 170, 414, 300, 12, 'bold', PALETTE.gold, 'center');
-    fitText(ctx, ch.cost > state.budget - state.partsUsed ? 'BUTUH LEBIH BANYAK PART' : 'TEKAN 1 / 2 UNTUK MEMILIH', x + 170, 440, 300, 12, 'bold', ch.cost > state.budget - state.partsUsed ? PALETTE.red : PALETTE.green, 'center');
+    const picked = (mini === 'tower' && state.pickedTower) || (mini === 'bridge' && state.pickedBridge);
+    const statusLine = picked ? 'SUDAH DIBANGUN ✓'
+      : ch.cost > state.budget - state.partsUsed ? 'BUTUH LEBIH BANYAK PART' : 'TEKAN 1 / 2 UNTUK MEMILIH';
+    const statusColor = picked ? PALETTE.green
+      : ch.cost > state.budget - state.partsUsed ? PALETTE.red : PALETTE.green;
+    fitText(ctx, statusLine, x + 170, 440, 300, 12, 'bold', statusColor, 'center');
   }
   fitText(ctx, 'LONTARAN KATAPEL (≥ 30 m) diuji dari kereta yang sama — tanpa anggaran tambahan', 640, 510, 700, 13, 'normal', PALETTE.muted, 'center');
   fitText(ctx, 'Tekan C atau Esc untuk kembali membangun', 640, 540, 700, 13, 'normal', PALETTE.muted, 'center');
@@ -535,9 +542,11 @@ function draw(state, screen, world) {
   const { phys } = world;
   drawBackground(ctx, state);
   drawBodies(ctx, phys);
-  drawCart(ctx, state.cart);
-  drawCrane(ctx, state.crane);
+  // Catapult under the cart: the cart used to be painted first and the
+  // ramp triangle covered it (L4 finding 3).
   drawCatapult(ctx, state.catapult);
+  drawCrane(ctx, state.crane);
+  drawCart(ctx, state.cart);
   drawParticles(ctx, phys);
   if (screen === SCREEN_TITLE) {
     drawHUD(ctx, world, screen);

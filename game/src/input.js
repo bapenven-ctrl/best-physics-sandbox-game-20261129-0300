@@ -40,6 +40,14 @@ export function createInput(canvas, world, hooks) {
   canvas.addEventListener('mousedown', (event) => {
     const p = toField(event);
     mouse = { ...p, down: true };
+    if (state.mode === 'decision') {
+      // Click a challenge card to pick it (1 = Menara, 2 = Jembatan).
+      if (p.y >= 180 && p.y <= 480) {
+        if (p.x >= 270 && p.x <= 610) { hooks.onChallengePick(1); return; }
+        if (p.x >= 670 && p.x <= 1010) { hooks.onChallengePick(2); return; }
+      }
+      return;
+    }
     if (p.y > FIELD.height - 64) {
       // Toolbar click: pick the slot under the cursor.
       const idx = Math.floor((p.x - 24) / 72);
@@ -111,7 +119,11 @@ export function createInput(canvas, world, hooks) {
       if (state.cart) state.cart.driving = !state.cart.driving;
       return;
     }
-    if (k === '1' || k === '2') { hooks.onChallengePick(Number(k)); return; }
+    // Keys 1/2 pick a challenge ONLY while the decision board is open;
+    // in play they select the first two toolbar parts (L4 finding 2: the
+    // old code intercepted them before the tool loop, so Beam Kayu/Baja
+    // could only be picked with the mouse).
+    if ((k === '1' || k === '2') && state.mode === 'decision') { hooks.onChallengePick(Number(k)); return; }
     for (const key of PART_ORDER) {
       if (PARTS[key].key.toLowerCase() === k) {
         state.tool = key;
