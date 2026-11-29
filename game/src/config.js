@@ -98,7 +98,7 @@ export const CHALLENGES = [
   {
     id: 'launch',
     name: 'LONTARAN KATAPEL',
-    goal: 'Luncurkan kereta ≥ 30 m',
+    goal: 'Luncurkan kereta ≥ 30 m — sebelum menyeberang',
     cost: 0,
     detail: 'Diuji dari kereta yang sama — tanpa anggaran tambahan',
   },

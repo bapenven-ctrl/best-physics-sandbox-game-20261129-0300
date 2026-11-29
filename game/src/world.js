@@ -217,7 +217,7 @@ export function buildCart(world, x, y) {
   addConstraint(phys, wheelR, wheelF, { kind: KIND_BEAM_STEEL, stiffness: 1, breakStrain: 0.3, group: g });
   const cart = {
     group: g, rear, front, cabinTop, wheelR, wheelF,
-    x0: x, launched: false, driving: false, condition: 100,
+    x0: x, launched: false, driving: false, condition: 100, wear: 0,
   };
   state.cart = cart;
   state.launchStartX = x;
@@ -408,13 +408,18 @@ export function buildYard(world) {
   // batted the launched cart out of the air in ~46% of launches
   // (L4 round 2, BLOKIR 1+2). At x=1000 the ball hangs 400 px from the
   // tower and above the cart's landing zone, clear of both.
-  buildCrane(world, 1000, 150, 230, { free: true });
+  // Rope 150, not 230: with the long rope the ball hung at y=380, exactly
+  // on the apex of a mid-field launch (a cart launched from x~620 passes
+  // x=1000 at y~365-385 — the ball's centre). The short rope parks it at
+  // y=300, above every launch trajectory from any x (L4 round 3,
+  // PERBAIKI 1: mid-field launch 23.98 m with the ball vs 30.31 m without).
+  buildCrane(world, 1000, 150, 150, { free: true });
   buildCatapult(world, 180, FIELD.groundY, { free: true });
   // Park the ball at its rest point with only a tiny nudge, so it hangs
   // alive behind the title overlay without ever reaching the play area:
   // the old start (pivotX+120) put the ball mid-swing across the tower.
   const ball = state.crane.ball;
-  ball.x = 1000; ball.y = 380; ball.px = ball.x + 4; ball.py = ball.y - 1;
+  ball.x = 1000; ball.y = 300; ball.px = ball.x + 4; ball.py = ball.y - 1;
 }
 
 /**
@@ -517,13 +522,16 @@ export function updateWorld(world, dt) {
     phys.wind = 260;
     if (state.fanCooldown <= 0) phys.wind = 0;
   }
-  // Drive: push the cart's wheels forward.
+  // Drive: push the cart's wheels forward. Wear accumulates separately;
+  // condition is recomputed as a level after the physics step (below), so
+  // a broken chassis beam drops it at once instead of leaving it at 100%
+  // while the cart is visibly damaged (L4 round 3, NOTA 2).
   const cart = state.cart;
   if (cart && cart.driving) {
     for (const w of [cart.wheelR, cart.wheelF]) {
       w.px = w.x - 3.2;
     }
-    cart.condition = Math.max(0, cart.condition - dt * 0.4);
+    cart.wear += dt * 0.4;
   }
   // Birds drift.
   for (const b of state.birds) {
@@ -534,6 +542,12 @@ export function updateWorld(world, dt) {
     state.events.push({ type: EVENT_BREAK, at: phys.time, x: mx, y: my });
     addParticle(phys, mx, my, 0, -40, 0.4, '#FFFFFF', 2);
   });
+  // Cart condition as a level: 25 points per broken chassis beam plus
+  // driving wear — so a landing that snaps a beam reads 75%, not 100%.
+  if (cart) {
+    const cartBroken = phys.constraints.filter((c) => c.group === cart.group && c.broken).length;
+    cart.condition = Math.max(0, 100 - cartBroken * 25 - cart.wear);
+  }
   checkChallenges(world);
 }
 

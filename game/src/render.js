@@ -463,10 +463,10 @@ function drawDecisionBoard(ctx, world) {
   fitText(ctx, 'PAPAN TANTANGAN — PILIH SATU', 640, 130, 700, 24, 'bold', PALETTE.gold, 'center');
   fitText(ctx, `BUDGET PART: ${state.partsUsed}/${state.budget} — dua bangunan di bawah tidak muat bersama`, 640, 158, 700, 14, 'normal', PALETTE.text, 'center');
   const cards = [
-    { ch: CHALLENGES[0], x: 270, mini: 'tower' },
-    { ch: CHALLENGES[1], x: 670, mini: 'bridge' },
+    { ch: CHALLENGES[0], x: 270, mini: 'tower', key: '1' },
+    { ch: CHALLENGES[1], x: 670, mini: 'bridge', key: '2' },
   ];
-  for (const { ch, x, mini } of cards) {
+  for (const { ch, x, mini, key } of cards) {
     panel(ctx, x, 180, 340, 300, 0.95);
     fitText(ctx, ch.name, x + 170, 214, 300, 20, 'bold', PALETTE.text, 'center');
     fitText(ctx, ch.goal, x + 170, 240, 300, 13, 'normal', PALETTE.muted, 'center');
@@ -518,12 +518,12 @@ function drawDecisionBoard(ctx, world) {
     fitText(ctx, `${ch.cost} PART — ${ch.detail}`, x + 170, 414, 300, 12, 'bold', PALETTE.gold, 'center');
     const picked = (mini === 'tower' && state.pickedTower) || (mini === 'bridge' && state.pickedBridge);
     const statusLine = picked ? 'SUDAH DIBANGUN ✓'
-      : ch.cost > state.budget - state.partsUsed ? 'BUTUH LEBIH BANYAK PART' : 'TEKAN 1 / 2 UNTUK MEMILIH';
+      : ch.cost > state.budget - state.partsUsed ? 'BUTUH LEBIH BANYAK PART' : `TEKAN ${key} UNTUK MEMILIH`;
     const statusColor = picked ? PALETTE.green
       : ch.cost > state.budget - state.partsUsed ? PALETTE.red : PALETTE.green;
     fitText(ctx, statusLine, x + 170, 440, 300, 12, 'bold', statusColor, 'center');
   }
-  fitText(ctx, 'LONTARAN KATAPEL (≥ 30 m) diuji dari kereta yang sama — tanpa anggaran tambahan', 640, 510, 700, 13, 'normal', PALETTE.muted, 'center');
+  fitText(ctx, 'LONTARAN KATAPEL (≥ 30 m) — luncurkan dulu sebelum menyeberang; diuji dari kereta yang sama', 640, 510, 700, 13, 'normal', PALETTE.muted, 'center');
   fitText(ctx, 'Tekan C atau Esc untuk kembali membangun', 640, 540, 700, 13, 'normal', PALETTE.muted, 'center');
 }
 
