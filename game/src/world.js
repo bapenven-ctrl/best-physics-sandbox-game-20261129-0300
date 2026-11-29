@@ -15,8 +15,37 @@ export const EVENT_LAUNCH = 'launch';
 
 const BEAM_LEN = 64;
 
+/**
+ * The yard's parked vehicles (B4 — PUTARAN PERBAIKAN 2): visual fixtures,
+ * not physics bodies and not budget — like the free catapult. They make the
+ * yard read as a worked-in workshop and give the cover five countable
+ * vehicles for D2a (player cart + helicopter + pickup + forklift + spare
+ * cart, each ≥36 px tall). Positions are fixed constants, so every scene
+ * and every seed shows the same yard.
+ */
+export const YARD_VEHICLES = {
+  // Workshop helicopter hovering over the yard (rotor spins with phys.time).
+  heli: { x: 775, y: 150 },
+  // Pickup truck parked at the far left (clear of the catapult at x=170+).
+  truck: { x: 56, y: FIELD.groundY },
+  // Forklift parked between the cart and the tower (clear of both).
+  forklift: { x: 460, y: FIELD.groundY },
+  // Spare cart parked right of the canyon, facing left (dir -1) so its
+  // headlight cone stays inside the frame. Geometry mirrors buildCart's
+  // points (rear/front/cabinTop/wheels); px = x, so the wheels do not spin.
+  spareCart: {
+    dir: -1,
+    rear: { x: 1239, y: 566, px: 1239 },
+    front: { x: 1171, y: 566, px: 1171 },
+    cabinTop: { x: 1205, y: 540, px: 1205 },
+    wheelR: { x: 1231, y: 582, px: 1231 },
+    wheelF: { x: 1179, y: 582, px: 1179 },
+  },
+};
+
 export function createWorld(random) {
   const phys = createPhysics();
+  phys.random = random; // seeded debris (physics.js) — same seed, same frame.
   const state = {
     phys,
     random,
@@ -35,6 +64,7 @@ export function createWorld(random) {
     cart: null,
     crane: null,
     catapult: null,
+    yardVehicles: YARD_VEHICLES,
     towerTopY: null,
     towerRef: null, // { points, initial } of the reference tower, for integrity
     pickedTower: false,
@@ -371,6 +401,7 @@ export function buildBridge(world) {
 export function resetWorld(world) {
   const { state } = world;
   world.phys = createPhysics();
+  world.phys.random = state.random; // keep the seeded random after reset.
   state.phys = world.phys;
   state.partsUsed = 0;
   state.score = 0;
@@ -380,6 +411,7 @@ export function resetWorld(world) {
   state.cart = null;
   state.crane = null;
   state.catapult = null;
+  state.yardVehicles = YARD_VEHICLES;
   state.towerTopY = null;
   state.towerRef = null;
   state.pickedTower = false;

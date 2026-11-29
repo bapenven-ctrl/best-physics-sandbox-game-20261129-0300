@@ -239,6 +239,8 @@ function drawBodies(ctx, phys) {
 function drawCart(ctx, cart) {
   if (!cart) return;
   const { rear, front, cabinTop, wheelR, wheelF } = cart;
+  // dir: 1 = faces right (player cart), -1 = faces left (parked spare cart).
+  const d = cart.dir || 1;
   // Wheels with spokes.
   for (const w of [wheelR, wheelF]) {
     const vx = w.x - w.px;
@@ -281,23 +283,23 @@ function drawCart(ctx, cart) {
   // Sloped hood + spoiler (silhouette is not one rectangle).
   ctx.fillStyle = PALETTE.accent;
   ctx.beginPath();
-  ctx.moveTo(front.x - 4, front.y - 6);
-  ctx.lineTo(front.x + 12, front.y - 14);
-  ctx.lineTo(front.x + 12, front.y - 4);
+  ctx.moveTo(front.x - 4 * d, front.y - 6);
+  ctx.lineTo(front.x + 12 * d, front.y - 14);
+  ctx.lineTo(front.x + 12 * d, front.y - 4);
   ctx.closePath();
   ctx.fill();
   ctx.fillStyle = '#2B2B2B';
-  ctx.fillRect(rear.x - 16, rear.y - 16, 16, 5);
+  ctx.fillRect(d === 1 ? rear.x - 16 : rear.x, rear.y - 16, 16, 5);
   // Headlight.
   ctx.fillStyle = '#FFF6B0';
   ctx.beginPath();
-  ctx.arc(front.x + 8, front.y - 8, 4, 0, Math.PI * 2);
+  ctx.arc(front.x + 8 * d, front.y - 8, 4, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = 'rgba(255,246,176,0.25)';
   ctx.beginPath();
-  ctx.moveTo(front.x + 10, front.y - 8);
-  ctx.lineTo(front.x + 70, front.y - 26);
-  ctx.lineTo(front.x + 70, front.y + 6);
+  ctx.moveTo(front.x + 10 * d, front.y - 8);
+  ctx.lineTo(front.x + 70 * d, front.y - 26);
+  ctx.lineTo(front.x + 70 * d, front.y + 6);
   ctx.closePath();
   ctx.fill();
 }
@@ -351,6 +353,165 @@ function drawCatapult(ctx, catapult) {
   fitText(ctx, 'KATAPEL', catapult.base.x + 30, catapult.base.y + 26, 90, 12, 'bold', '#FFFFFF', 'center');
 }
 
+function drawHelicopter(ctx, heli, time) {
+  if (!heli) return;
+  const { x, y } = heli;
+  // Main rotor: one blade line, tilting slightly with time (spin shimmer).
+  const tilt = Math.sin(time * 9) * 0.06;
+  ctx.strokeStyle = '#2B2B2B';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(x - 46, y - 30 + tilt * 46);
+  ctx.lineTo(x + 46, y - 30 - tilt * 46);
+  ctx.stroke();
+  // Mast.
+  ctx.strokeStyle = '#3E5A75';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(x, y - 28);
+  ctx.lineTo(x, y - 12);
+  ctx.stroke();
+  // Tail boom + fin + tail rotor (spins: short vertical line, wobbling).
+  ctx.strokeStyle = '#B03030';
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.moveTo(x - 28, y - 2);
+  ctx.lineTo(x - 68, y - 12);
+  ctx.stroke();
+  ctx.fillStyle = '#B03030';
+  ctx.beginPath();
+  ctx.moveTo(x - 68, y - 12);
+  ctx.lineTo(x - 76, y + 4);
+  ctx.lineTo(x - 62, y + 2);
+  ctx.closePath();
+  ctx.fill();
+  const tr = Math.sin(time * 14) * 7;
+  ctx.strokeStyle = '#2B2B2B';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(x - 70, y - 12 - tr);
+  ctx.lineTo(x - 70, y + 4 + tr);
+  ctx.stroke();
+  // Body (red, distinct from the steel truck and gold forklift).
+  ctx.fillStyle = PALETTE.accent;
+  ctx.strokeStyle = '#7A1F1A';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(x, y, 34, 14, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // Cabin glass (front, right).
+  ctx.fillStyle = '#BFE3F2';
+  ctx.beginPath();
+  ctx.ellipse(x + 18, y - 2, 12, 9, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Skids.
+  ctx.strokeStyle = '#2B2B2B';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(x - 26, y + 20);
+  ctx.lineTo(x + 26, y + 20);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x - 16, y + 14);
+  ctx.lineTo(x - 20, y + 20);
+  ctx.moveTo(x + 16, y + 14);
+  ctx.lineTo(x + 20, y + 20);
+  ctx.stroke();
+}
+
+function drawTruck(ctx, truck) {
+  if (!truck) return;
+  const { x, y } = truck; // x = centre, y = ground line.
+  for (const wx of [x - 24, x + 24]) {
+    ctx.fillStyle = PALETTE.wheel;
+    ctx.beginPath();
+    ctx.arc(wx, y - 14, 13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = PALETTE.wheelHub;
+    ctx.beginPath();
+    ctx.arc(wx, y - 14, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Bed + cab in steel blue (distinct from the red cart).
+  ctx.fillStyle = PALETTE.steel;
+  ctx.strokeStyle = PALETTE.steelDark;
+  ctx.lineWidth = 2;
+  ctx.fillRect(x - 44, y - 42, 88, 16);
+  ctx.strokeRect(x - 44, y - 42, 88, 16);
+  ctx.beginPath();
+  ctx.moveTo(x + 8, y - 42);
+  ctx.lineTo(x + 12, y - 60);
+  ctx.lineTo(x + 40, y - 60);
+  ctx.lineTo(x + 44, y - 42);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#BFE3F2';
+  ctx.fillRect(x + 16, y - 56, 20, 12);
+  ctx.fillStyle = '#FFF6B0';
+  ctx.beginPath();
+  ctx.arc(x + 42, y - 34, 3, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+function drawForklift(ctx, lift) {
+  if (!lift) return;
+  const { x, y } = lift; // x = centre, y = ground line.
+  for (const wx of [x - 22, x + 20]) {
+    ctx.fillStyle = PALETTE.wheel;
+    ctx.beginPath();
+    ctx.arc(wx, y - 13, 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = PALETTE.wheelHub;
+    ctx.beginPath();
+    ctx.arc(wx, y - 13, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Body in gold (the third vehicle colour).
+  ctx.fillStyle = PALETTE.gold;
+  ctx.strokeStyle = '#8A6B1F';
+  ctx.lineWidth = 2;
+  ctx.fillRect(x - 34, y - 44, 62, 20);
+  ctx.strokeRect(x - 34, y - 44, 62, 20);
+  // Cab frame + roof.
+  ctx.strokeStyle = '#2B2B2B';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(x - 28, y - 44);
+  ctx.lineTo(x - 28, y - 62);
+  ctx.lineTo(x + 2, y - 62);
+  ctx.lineTo(x + 2, y - 44);
+  ctx.stroke();
+  // Mast (front, right) + forks.
+  ctx.strokeStyle = '#3E5A75';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(x + 32, y - 58);
+  ctx.lineTo(x + 32, y);
+  ctx.stroke();
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(x + 32, y - 6);
+  ctx.lineTo(x + 52, y - 6);
+  ctx.stroke();
+  // Driver's helmet dot in the cab.
+  ctx.fillStyle = '#F2F5F7';
+  ctx.beginPath();
+  ctx.arc(x - 13, y - 50, 6, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/** The yard's parked vehicles (B4): helicopter, pickup, forklift, spare cart. */
+function drawYardVehicles(ctx, state, phys) {
+  const v = state.yardVehicles;
+  if (!v) return;
+  drawHelicopter(ctx, v.heli, phys.time);
+  drawTruck(ctx, v.truck);
+  drawForklift(ctx, v.forklift);
+  drawCart(ctx, v.spareCart);
+}
+
 function drawParticles(ctx, phys) {
   for (const pt of phys.particles) {
     ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
@@ -380,12 +541,13 @@ function drawHUD(ctx, world, screen) {
   // joints AND how far the reference tower moved from where it was built,
   // so a toppled tower reads as wrecked (L4 finding 10).
   const integrity = computeIntegrity(world);
-  panel(ctx, 12, 74, 220, 118, 0.88);
+  panel(ctx, 12, 74, 220, 140, 0.88);
   fitText(ctx, `PART ${state.partsUsed}/${state.budget}`, 24, 98, 196, 15);
   bar(ctx, 24, 106, 196, 10, state.partsUsed / state.budget, PALETTE.gold);
   fitText(ctx, `INTEGRITAS ${integrity}%`, 24, 138, 196, 13, 'bold', integrity < 50 ? PALETTE.red : PALETTE.text);
   bar(ctx, 24, 146, 196, 10, integrity / 100, integrity < 50 ? PALETTE.red : PALETTE.green);
   fitText(ctx, `PROGRES ${state.stars}/3 BINTANG`, 24, 178, 196, 13, 'bold', PALETTE.muted);
+  bar(ctx, 24, 186, 196, 10, state.stars / 3, PALETTE.gold);
   // Right panel: speed, vehicle condition, wind/gravity. No cart yet:
   // show dashes instead of inventing a vehicle (L4 finding 7).
   const cart = state.cart;
@@ -444,9 +606,21 @@ function drawHUD(ctx, world, screen) {
     fitText(ctx, label, mx + 36, barY + 38, 64, 11, 'bold', PALETTE.text, 'center');
     mx += 78;
   }
-  // Fan cooldown chip (D3 item 7) sits on the fan slot when cooling down.
+  // Fan cooldown chip (D3 item 7): a chip above the fan slot while the fan
+  // tool cools down — rect + text, so it reads at screenshot size. (The
+  // old code drew bare text at the toolbar's top edge, crossing its border.)
   if (state.fanCooldown > 0) {
-    fitText(ctx, `KIPAS ${Math.ceil(state.fanCooldown)} DETIK`, 24 + PART_ORDER.indexOf('fan') * slotW + 38, barY + 2, 90, 10, 'bold', PALETTE.fan, 'center');
+    const chipW = 104;
+    const chipX = 24 + PART_ORDER.indexOf('fan') * slotW + (slotW - 6) / 2 - chipW / 2;
+    const chipY = barY - 20;
+    ctx.fillStyle = 'rgba(32,38,46,0.92)';
+    ctx.strokeStyle = PALETTE.fan;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(chipX, chipY, chipW, 16, 6);
+    ctx.fill();
+    ctx.stroke();
+    fitText(ctx, `KIPAS ${Math.ceil(state.fanCooldown)} DETIK`, chipX + chipW / 2, chipY + 12, chipW - 8, 10, 'bold', PALETTE.fan, 'center');
   }
   // Help line.
   // Baris bantuan in-game DIHAPUS (CEK VISUAL putaran 3): glifnya menumpang tepi
@@ -547,6 +721,7 @@ function draw(state, screen, world) {
   drawCatapult(ctx, state.catapult);
   drawCrane(ctx, state.crane);
   drawCart(ctx, state.cart);
+  drawYardVehicles(ctx, state, phys);
   drawParticles(ctx, phys);
   if (screen === SCREEN_TITLE) {
     drawHUD(ctx, world, screen);

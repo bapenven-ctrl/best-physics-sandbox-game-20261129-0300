@@ -185,9 +185,14 @@ function breakOverstressed(phys, onBreak) {
       phys.broken += 1;
       const mx = (c.a.x + c.b.x) / 2;
       const my = (c.a.y + c.b.y) / 2;
+      // Debris uses the world's SEEDED random (phys.random, attached by
+      // world.js) so the same seed retakes byte-identical screenshots; the
+      // old Math.random() here made the collapse frame differ every run
+      // (PUTARAN PERBAIKAN 2: 2.216 px differed between two collapse renders).
+      const rnd = phys.random || Math.random;
       for (let i = 0; i < 10; i += 1) {
-        addParticle(phys, mx, my, (Math.random() - 0.5) * 260, -Math.random() * 220,
-          0.5 + Math.random() * 0.4, c.kind === KIND_BEAM_STEEL ? '#8FA8BF' : '#E08A3C', 3);
+        addParticle(phys, mx, my, (rnd() - 0.5) * 260, -rnd() * 220,
+          0.5 + rnd() * 0.4, c.kind === KIND_BEAM_STEEL ? '#8FA8BF' : '#E08A3C', 3);
       }
       if (onBreak) onBreak(c, mx, my);
     }

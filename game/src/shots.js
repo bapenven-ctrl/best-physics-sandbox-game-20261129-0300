@@ -66,6 +66,13 @@ function collapseScene(world) {
   state.challengeIndex = 0;
   state.timer = 41;
   state.timerRunning = true;
+  // B3 (PUTARAN PERBAIKAN 2): stage the fan tool as just used — cooldown 3 s
+  // with the fan slot selected — so the cooldown chip (D3 item 7) renders on
+  // the cover. This is staged state like the tower's staging-only lean
+  // above: the chip is real UI that appears in live play whenever the fan
+  // is placed (buildFan sets fanCooldown = 6).
+  state.tool = 'fan';
+  state.fanCooldown = 3;
   return { screen: SCREEN_PLAY, best: 0 };
 }
 
