@@ -1,18 +1,18 @@
-// A working best-game-01 entry (Node 22, standard library only): the game is this directory's
-// game/ folder, plain static files a desktop browser loads offline (game/index.html and its ES
-// modules, no library and no network request), and the program hands it in. It copies game/ and
-// screenshots/ from beside this file to /output and writes /output/dossier.json, the summary the
-// judge reads, with the vendored make.fun library. A starting point, not a winner: Block Dodger, a
-// plain 2D canvas game where a paddle dodges falling blocks and catches coins, with a title screen,
-// score, lives and levels, game over and restart, flat colours and no sound. Build your own game
-// (any genre, any library you vendor under game/, or none), put your 3 or 4 PNG or JPEG screenshots
-// in screenshots/ (the first by name is the cover) and run it.
+// AMBROL — Bengkel Ambruk (Node 22, standard library only): a 12-part physics sandbox game.
+// The player builds towers, bridges and catapult carts from beams, wheels, ropes and springs
+// (game/src: verlet physics, stress-coloured beams, a wrecking-ball crane, three challenges),
+// then watches them collapse, fly, or hold. The game is this directory's game/ folder, plain
+// static files a desktop browser loads offline (game/index.html and its ES modules, no library
+// and no network request), and the program hands it in. It copies game/ and screenshots/ from
+// beside this file to /output and writes /output/dossier.json, the summary the judge reads,
+// with the vendored make.fun library. Put your 3 or 4 PNG or JPEG screenshots in screenshots/
+// (the first by name is the cover) and run it.
 //
 // Serve it locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
 //   mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
-import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { closeSync, lstatSync, openSync, readdirSync, readSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,6 +50,22 @@ try {
   console.error(refusalReport(out, 'game', caps, err));
   process.exitCode = 1;
 }
+
+// G15: every file under /output readable by all users (0644 files, 0755 directories).
+// Never chmod the /output directory itself — at the grader it is harness-owned and chmod there
+// fails with EPERM (lesson L11) — only its children are touched.
+function fixOutputModes(dir: string): void {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) {
+      chmodSync(p, 0o755);
+      fixOutputModes(p);
+    } else if (e.isFile()) {
+      chmodSync(p, 0o644);
+    }
+  }
+}
+fixOutputModes(out);
 
 // ---- dossier refusals: this block is the same in every make.fun game and app kit's main.ts ----
 

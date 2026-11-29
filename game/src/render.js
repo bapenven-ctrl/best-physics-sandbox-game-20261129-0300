@@ -447,7 +447,10 @@ function drawHUD(ctx, world, screen) {
     fitText(ctx, `KIPAS ${Math.ceil(state.fanCooldown)} DETIK`, 24 + PART_ORDER.indexOf('fan') * slotW + 38, barY + 2, 90, 10, 'bold', PALETTE.fan, 'center');
   }
   // Help line.
-  fitText(ctx, 'Klik toolbar atau tekan 1–0/Q/W untuk memilih part • Seret untuk membangun • D: nyetir kereta • C: papan tantangan', FIELD.width / 2, FIELD.height - 10, 900, 10, 'normal', PALETTE.muted, 'center');
+  // Baris bantuan in-game DIHAPUS (CEK VISUAL putaran 3): glifnya menumpang tepi
+  // bawah panel toolbar sehingga bbox-nya beririsan dengan toolbar dan celah
+  // antar elemen < 12 px (verifikasi-visual.py, G6). Instruksi lengkap tetap ada
+  // di layar judul (render.js, drawTitleScreen).
 }
 
 function drawDecisionBoard(ctx, world) {
