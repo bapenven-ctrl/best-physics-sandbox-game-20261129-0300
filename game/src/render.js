@@ -447,7 +447,7 @@ function drawHUD(ctx, world, screen) {
     fitText(ctx, `KIPAS ${Math.ceil(state.fanCooldown)} DETIK`, 24 + PART_ORDER.indexOf('fan') * slotW + 38, barY + 2, 90, 10, 'bold', PALETTE.fan, 'center');
   }
   // Help line.
-  fitText(ctx, 'Klik toolbar atau tekan 1–0/Q/W untuk memilih part • Seret untuk membangun • D: nyetir kereta • C: papan tantangan', FIELD.width / 2, FIELD.height - 4, 900, 11, 'normal', PALETTE.muted, 'center');
+  fitText(ctx, 'Klik toolbar atau tekan 1–0/Q/W untuk memilih part • Seret untuk membangun • D: nyetir kereta • C: papan tantangan', FIELD.width / 2, FIELD.height - 10, 900, 10, 'normal', PALETTE.muted, 'center');
 }
 
 function drawDecisionBoard(ctx, world) {
